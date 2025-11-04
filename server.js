@@ -847,4 +847,6 @@ Di <b>"usar 1"</b> (o 2/3), <b>"usar ${candidates[0]}"</b>, o simplemente <b>"sÃ
 // ===== INICIO SERVIDOR =====
 app.get("/", (req, res) => res.send("Servidor SAAS activo"));
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log(`Servidor corriendo en http://localhost:${PORT}`));
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Servidor corriendo en el puerto ${PORT}`);
+});
