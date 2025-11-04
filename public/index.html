@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Asistente SAAS</title>
+  <style>
+    :root{
+      --bg:#f5f7fb; --panel:#fff; --text:#1f2937; --muted:#6b7280;
+      --primary:#2563eb; --primary-2:#1e40af; --chip:#eef2ff; --chipText:#1e3a8a;
+      --bot:#f1f5f9; --user:#e0e7ff; --shadow:0 6px 20px rgba(0,0,0,.08);
+      --radius:14px;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;color:var(--text)}
+    header{display:flex;gap:.75rem;align-items:center;justify-content:space-between;padding:14px 18px;background:#fff;box-shadow:var(--shadow);position:sticky;top:0;z-index:10}
+    header h1{margin:0;font-size:16px;font-weight:700}
+    header small{color:var(--muted)}
+    .controls{display:flex;align-items:center;gap:12px}
+    .controls label{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:14px}
+    .btn{background:var(--primary);color:#fff;border:none;border-radius:999px;padding:0 18px;font-weight:600;cursor:pointer}
+    .btn.small{padding:8px 12px;border-radius:10px;line-height:1}
+    .btn:active{transform:translateY(1px)}
+
+    .wrap{max-width:980px;margin:18px auto;padding:0 14px}
+    .pillbar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+    .pill{background:var(--chip);color:var(--chipText);padding:8px 12px;border-radius:999px;font-size:14px;cursor:pointer;border:1px solid #dbeafe}
+    .panel{background:var(--panel);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 14px 90px;min-height:72vh;position:relative}
+    .msgs{display:flex;flex-direction:column;gap:10px}
+    .msg{max-width:78%;padding:12px 14px;border-radius:14px;line-height:1.45}
+    .bot{background:var(--bot);border-top-left-radius:6px}
+    .user{background:var(--user);margin-left:auto;border-top-right-radius:6px}
+    .meta{color:var(--muted);font-size:12px;margin-top:4px}
+    .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .chip{background:var(--chip);color:var(--chipText);border:1px solid #dbeafe;border-radius:999px;padding:6px 10px;font-size:13px;cursor:pointer}
+    .inputbar{position:sticky;bottom:18px;margin-top:18px;display:flex;gap:10px}
+    .in{flex:1;border:1px solid #e5e7eb;border-radius:999px;padding:14px 16px;font-size:15px;outline:none}
+    .send{background:var(--primary);color:#fff;border:none;border-radius:999px;padding:0 18px;font-weight:600;cursor:pointer}
+    .send:active{transform:translateY(1px)}
+    pre, .pre{white-space:pre-wrap;margin:0}
+    .kbd{font-family:ui-monospace,Menlo,monospace;background:#f3f4f6;border:1px solid #e5e7eb;border-radius:6px;padding:0 6px}
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Asistente SAAS</h1>
+      <small>Reglas + Modo Libre</small>
+    </div>
+    <div class="controls">
+      <label><input type="checkbox" id="free" checked> Modo Libre</label>
+      <button id="reset" class="btn small">Reiniciar</button>
+    </div>
+  </header>
+
+  <div class="wrap">
+    <div class="pillbar" id="quick">
+      <div class="pill">Tengo dudas sobre Contratos</div>
+      <div class="pill">Tengo dudas sobre Proveedores</div>
+      <div class="pill">Tengo dudas sobre Avance Financiero</div>
+      <div class="pill">Tengo dudas sobre Procedimientos</div>
+      <div class="pill">Anexo F06</div>
+    </div>
+
+    <div class="panel">
+      <div id="msgs" class="msgs"></div>
+
+      <div class="inputbar">
+        <input id="txt" class="in" placeholder="Escribe: 'reglas de proveedores', 'P-02', 'fórmula de D-01', 'estrategias de D-04'…" />
+        <button id="send" class="send">Enviar</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* =========================
+   Estado simple
+   ========================= */
+const msgs = document.getElementById('msgs');
+const txt  = document.getElementById('txt');
+const send = document.getElementById('send');
+const freeChk = document.getElementById('free');
+const resetBtn = document.getElementById('reset');
+
+let history = [];
+let pendingRuleSelection = null; // { moduleId, moduleName, options:[{id,nombre}], ts }
+let pendingStrategyChoice = null; // { id, ts }
+let freeMode = freeChk.checked;
+// última regla consultada
+let lastRule = null;
+
+/* =========================
+   Utils UI
+   ========================= */
+function addMsg(text, who='bot', chips=[]) {
+  const wrap = document.createElement('div');
+  const bubble = document.createElement('div');
+  bubble.className = 'msg ' + (who==='me'?'user':'bot');
+  bubble.innerHTML = text.replace(/\n/g,'<br>');
+  wrap.appendChild(bubble);
+
+  if (chips?.length) {
+    const row = document.createElement('div');
+    row.className = 'chips';
+    chips.forEach(c => {
+      const b = document.createElement('div');
+      b.className = 'chip';
+      b.textContent = c.label;
+      b.dataset.value = c.value || c.label;
+      b.addEventListener('click', () => {
+        if (pendingRuleSelection) {
+          handleRulePick(b.dataset.value);
+        } else if (pendingStrategyChoice) {
+          handleStrategyPick(b.dataset.value);
+        } else {
+          txt.value = b.dataset.value;
+          txt.focus();
+        }
+      });
+      row.appendChild(b);
+    });
+    wrap.appendChild(row);
+  }
+
+  msgs.appendChild(wrap);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+function me(text){ addMsg(text,'me'); history.push({role:'user',html:text}); }
+function bot(text, chips){ addMsg(text,'bot',chips); history.push({role:'assistant',html:text}); }
+
+function norm(s){ return (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,''); }
+
+/* =========================
+   Detección de intención
+   ========================= */
+const MODULE_MAP = [
+  {id:'PROVEEDORES', keywords:['proveedor','proveedores']},
+  {id:'CONTRATOS', keywords:['contrato','contratos']},
+  {id:'AVANCE_FINANCIERO', keywords:['avance','financiero','avance financiero','f01','f02','f03','f04','f05','f06','f07']},
+  {id:'PROCEDIMIENTOS', keywords:['procedimiento','procedimientos','licitacion','licitación','proceso','procesos']},
+];
+
+function detectModule(text){
+  const t = norm(text);
+  for (const m of MODULE_MAP) {
+    if (m.keywords.some(k => t.includes(norm(k)))) return m.id;
+  }
+  return null;
+}
+
+function extractPruebaId(text){
+  const m = text.match(/\b([pvxd])[-\s]?(\d{2})\b/i);
+  if (!m) return null;
+  return (m[1] + '-' + m[2]).toUpperCase();
+}
+
+/* =========================
+   Render de fichas
+   ========================= */
+function renderRule(r){
+  const lines = [];
+  lines.push(`<b>${r.id || ''} — ${r.nombre || ''}</b>`);
+  if (r.regla)  lines.push(`<div><b>Regla básica:</b> ${r.regla}</div>`);
+  return lines.join('\n');
+}
+function renderDescripcion(r){
+  const lines = [];
+  lines.push(`<b>${r.id || ''} — ${r.nombre || ''}</b>`);
+  lines.push(`<div><b>Descripción de la Prueba:</b></div>`);
+  lines.push(`<div class="pre">${r.descripcion || '—'}</div>`);
+  return lines.join('\n');
+}
+function renderFormula(r){
+  const lines = [];
+  lines.push(`<b>${r.id || ''} — ${r.nombre || ''}</b>`);
+  lines.push(`<div><b>Fórmula:</b></div>`);
+  lines.push(`<div class="pre">${r.formula || '—'}</div>`);
+  return lines.join('\n');
+}
+function renderEstrategias(r, tipo){
+  const lines = [];
+  lines.push(`<b>${r.id || ''} — ${r.nombre || ''}</b>`);
+  lines.push(`<div><b>Estrategias de Atención ${tipo==='preventiva'?'Preventiva':'Correctiva'}:</b></div>`);
+  const txt = (tipo==='preventiva' ? (r.estrategias_preventiva || '') : (r.estrategias_correctiva || '')) || '—';
+  lines.push(`<div class="pre">${txt}</div>`);
+  return lines.join('\n');
+}
+
+/* =========================
+   Llamadas API
+   ========================= */
+async function getRulesByModule(modId){
+  const res = await fetch(`/api/rules?module=${encodeURIComponent(modId)}`);
+  const j = await res.json();
+  return j?.data || [];
+}
+async function getRuleById(id){
+  const res = await fetch(`/api/rules?id=${encodeURIComponent(id)}`);
+  const j = await res.json();
+  return j?.data || null;
+}
+
+/* =========================
+   Selección de prueba
+   ========================= */
+function askForPrueba(moduleId, options){
+  const niceName = moduleId.replace(/_/g,' ').toLowerCase()
+    .replace(/\b\w/g,m=>m.toUpperCase());
+  pendingRuleSelection = { moduleId, moduleName:niceName, options, ts: Date.now() };
+  const chips = options.map(o => ({label: `${o.id}`, value:o.id}));
+  bot(
+`Veo que quieres <b>reglas de ${niceName}</b>.
+¿Sobre qué <b>prueba</b> quieres la regla? Responde con el <span class="kbd">ID</span> (por ej. <span class="kbd">P-02</span>) o toca un botón:`,
+    chips
+  );
+}
+
+function handleRulePick(userText){
+  if (!pendingRuleSelection) return false;
+  const id = extractPruebaId(userText);
+  if (id) { fetchRuleAndShow(id); pendingRuleSelection = null; return true; }
+  const t = norm(userText);
+  const hit = pendingRuleSelection.options.find(o => norm(o.nombre).includes(t));
+  if (hit) { fetchRuleAndShow(hit.id); pendingRuleSelection = null; return true; }
+  bot(`No identifiqué la prueba. Indícame el <b>ID</b> (ej. <span class="kbd">P-01</span>) o el nombre exacto de la prueba.`);
+  return true;
+}
+
+async function fetchRuleAndShow(id){
+  const data = await getRuleById(id);
+  if (!data) return bot(`No encontré la regla para <b>${id}</b>.`);
+  lastRule = data;
+  bot(renderRule(data));
+}
+
+/* =========================
+   Estrategias: pregunta Correctiva/Preventiva
+   ========================= */
+function askStrategyKind(id){
+  pendingStrategyChoice = { id, ts: Date.now() };
+  bot(
+    `¿Qué <b>estrategias de atención</b> necesitas para <b>${id}</b>?`,
+    [
+      { label: "Correctiva",  value: "correctiva" },
+      { label: "Preventiva",  value: "preventiva" }
+    ]
+  );
+}
+async function handleStrategyPick(kind){
+  if (!pendingStrategyChoice) return;
+  const id = pendingStrategyChoice.id;
+  const r = await getRuleById(id);
+  pendingStrategyChoice = null;
+  if (!r) return bot(`No encontré estrategias de <b>${id}</b>.`);
+  bot(renderEstrategias(r, (kind==='preventiva'?'preventiva':'correctiva')));
+}
+
+/* =========================
+   Router principal
+   ========================= */
+async function handleUserMessage(text){
+  me(text);
+
+  // Si hay selección pendiente de prueba
+  if (pendingRuleSelection) {
+    const done = handleRulePick(text);
+    if (done) return;
+  }
+  // Si hay selección pendiente del tipo de estrategia
+  if (pendingStrategyChoice) {
+    const t = norm(text);
+    if (t.includes('preventiv')) return handleStrategyPick('preventiva');
+    if (t.includes('correctiv')) return handleStrategyPick('correctiva');
+    // si no entendí, dejo la pregunta abierta
+  }
+
+  const pid = extractPruebaId(text);
+  const t = norm(text);
+  const wantsDesc = /(descripcion|descripción|describe)/i.test(text);
+  const wantsForm = /(formula|f[oó]rmula)/i.test(text);
+  const wantsStrat = /(estrateg)/i.test(text);
+  const saysPreventiva = /preventiv/i.test(text);
+  const saysCorrectiva = /correctiv/i.test(text);
+
+  if (wantsDesc || wantsForm || wantsStrat) {
+    const id = pid || (lastRule && lastRule.id);
+    if (!id) {
+      const resp = await fetch('/api/chat', {
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ message:text, history })
+   });
+   const j = await resp.json();
+   return bot(j.reply || '…');
+  }
+    if (wantsDesc) {
+      const r = await getRuleById(id);
+      if (!r) return bot(`No encontré la descripción de <b>${id}</b>.`);
+      return bot(renderDescripcion(r));
+    }
+    if (wantsForm) {
+      const r = await getRuleById(id);
+      if (!r) return bot(`No encontré la fórmula de <b>${id}</b>.`);
+      return bot(renderFormula(r));
+    }
+    if (wantsStrat) {
+      // si especifica el tipo, lo mostramos; si no, preguntamos
+      if (saysPreventiva || saysCorrectiva) {
+        const r = await getRuleById(id);
+        if (!r) return bot(`No encontré estrategias de <b>${id}</b>.`);
+        return bot(renderEstrategias(r, saysPreventiva ? 'preventiva' : 'correctiva'));
+      }
+      return askStrategyKind(id);
+    }
+  }
+
+  // Si llega un ID (sin pedir parte), muestra la Regla básica
+  if (pid) { await fetchRuleAndShow(pid); return; }
+
+  const wantsRules = /regla/.test(t);
+  const mod = detectModule(text);
+
+  if (wantsRules && mod && !pid) {
+    const list = await getRulesByModule(mod);
+    if (!list.length) return bot(`No encontré reglas para el módulo.`);
+    askForPrueba(mod, list);
+    return;
+  }
+
+  // Fallback al modo libre (OpenAI)
+  if (!freeMode) {
+    return bot(`Estoy en <b>modo guiado</b>. Pídeme <i>reglas de [módulo]</i> (por ej. “reglas de proveedores”), o dame un <b>ID de prueba</b> como <span class="kbd">P-01</span>.`);
+  }
+
+  const resp = await fetch('/api/chat', {
+    method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ message:text, history })
+  });
+  const j = await resp.json();
+  bot(j.reply || '…');
+}
+
+/* =========================
+   Quick pills
+   ========================= */
+document.getElementById('quick').addEventListener('click', e=>{
+  const t = e.target.closest('.pill'); if(!t) return;
+  handleUserMessage(t.textContent.trim());
+});
+
+/* =========================
+   Envío + controles
+   ========================= */
+send.onclick = () => {
+  const v = txt.value.trim(); if(!v) return;
+  txt.value = ''; handleUserMessage(v);
+};
+txt.addEventListener('keydown', e=>{
+  if(e.key==='Enter'){ send.click(); }
+});
+freeChk.onchange = () => { freeMode = freeChk.checked; };
+
+function resetUI(){
+  msgs.innerHTML = '';
+  history = [];
+  pendingRuleSelection = null;
+  pendingStrategyChoice = null;
+  lastRule = null;
+  bot(`¡Hola! Estoy aquí para ayudarte. ¿En qué puedo asistirte hoy?`);
+}
+resetBtn.onclick = resetUI;
+
+/* =========================
+   Mensaje de bienvenida
+   ========================= */
+bot(`¡Hola! Estoy aquí para ayudarte. ¿En qué puedo asistirte hoy?`);
+</script>
+</body>
+</html>
